@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>マジック8ボール 決断シェイク オラクル</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0a0a1a; }
+  .ball-outer {
+    width: 280px; height: 280px;
+    background: radial-gradient(circle at 35% 30%, #444, #111 60%, #000);
+    border-radius: 50%;
+    box-shadow: 0 0 60px rgba(0,0,80,0.8), inset 0 -10px 30px rgba(0,0,0,0.9), inset 0 10px 20px rgba(255,255,255,0.05);
+    display: flex; align-items: center; justify-content: center;
+    position: relative; cursor: pointer;
+    transition: transform 0.1s;
+  }
+  .ball-window {
+    width: 130px; height: 130px;
+    background: radial-gradient(circle at 40% 40%, #001a66, #000040 60%, #000020);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 2px 10px rgba(0,0,100,0.5);
+    position: relative; overflow: hidden;
+  }
+  .ball-triangle {
+    width: 0; height: 0;
+    border-left: 45px solid transparent;
+    border-right: 45px solid transparent;
+    border-bottom: 78px solid #000a4d;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .triangle-text {
+    position: absolute;
+    bottom: -65px;
+    width: 80px;
+    text-align: center;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 1.2;
+  }
+  .ball-8 {
+    position: absolute; top: 20px; left: 20px;
+    width: 50px; height: 50px;
+    background: white;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px; font-weight: 900; color: #111;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  }
+  @keyframes shake {
+    0%,100% { transform: rotate(0deg) translate(0,0); }
+    10% { transform: rotate(-8deg) translate(-5px,-3px); }
+    20% { transform: rotate(8deg) translate(5px,3px); }
+    30% { transform: rotate(-10deg) translate(-8px,2px); }
+    40% { transform: rotate(10deg) translate(8px,-2px); }
+    50% { transform: rotate(-8deg) translate(-5px,5px); }
+    60% { transform: rotate(8deg) translate(5px,-5px); }
+    70% { transform: rotate(-5deg) translate(-3px,3px); }
+    80% { transform: rotate(5deg) translate(3px,-3px); }
+    90% { transform: rotate(-2deg) translate(-1px,1px); }
+  }
+  .shaking { animation: shake 0.8s ease-out; }
+  @keyframes fadeInAnswer {
+    0% { opacity: 0; transform: translateY(10px); }
+    100% { opacity: 1; transform: translateY(0); }
+  }
+  .answer-appear { animation: fadeInAnswer 0.6s ease-out; }
+  .positive { color: #66aaff; }
+  .neutral  { color: #ffcc44; }
+  .negative { color: #ff4444; }
+  .history-scroll { max-height: 200px; overflow-y: auto; }
+  .history-scroll::-webkit-scrollbar { width: 4px; }
+  .history-scroll::-webkit-scrollbar-track { background: #111; }
+  .history-scroll::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+</style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start py-8 px-4" style="background:#0a0a1a; color:white">
+<h1 class="text-3xl font-bold mb-2 text-center" style="color:#9988ff; text-shadow:0 0 20px rgba(150,120,255,0.5)">🎱 Magic 8 Ball</h1>
+<p class="text-gray-400 text-sm mb-6 text-center">質問を入力してシェイク！スペースキーでも可</p>
+
+<div class="w-full max-w-sm mb-6">
+  <textarea id="questionInput" class="w-full bg-gray-900 border border-purple-800 rounded-xl p-3 text-white text-sm resize-none focus:outline-none focus:border-purple-500" rows="2" placeholder="質問を入力してください（例: 明日うまくいく？）" aria-label="質問入力欄" maxlength="200"></textarea>
+</div>
+
+<div class="relative mb-2" style="display:flex;flex-direction:column;align-items:center">
+  <div class="ball-outer" id="ball" role="button" aria-label="8ボールをシェイクする">
+    <div class="ball-8">8</div>
+    <div class="ball-window">
+      <div class="ball-triangle">
+        <div class="triangle-text" id="answerText">
+          <span style="font-size:9px;color:#334488">？</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<button id="shakeBtn" class="mt-6 px-10 py-3 rounded-full font-bold text-lg text-white" style="background:linear-gradient(135deg,#4400aa,#8800ff);box-shadow:0 0 20px rgba(136,0,255,0.4)" aria-label="シェイクして答えを得る">
+  🎲 シェイク！
+</button>
+
+<div id="answerDisplay" class="mt-4 text-center min-h-12 hidden">
+  <div id="answerEn" class="text-lg font-bold"></div>
+  <div id="answerJa" class="text-sm text-gray-300 mt-1"></div>
+</div>
+
+<div id="historySection" class="mt-8 w-full max-w-sm hidden">
+  <h2 class="text-purple-400 text-sm font-bold mb-2">📜 最近の質問履歴（最大10件）</h2>
+  <div class="history-scroll space-y-1" id="historyList"></div>
+</div>
+
+<script>
+const ANSWERS = [
+  { en:'It is certain.',      ja:'絶対そうです',         type:'positive' },
+  { en:'It is decidedly so.', ja:'間違いありません',       type:'positive' },
+  { en:'Without a doubt.',    ja:'疑いの余地なし',         type:'positive' },
+  { en:'Yes, definitely.',    ja:'はい、絶対に',           type:'positive' },
+  { en:'You may rely on it.', ja:'信頼してください',       type:'positive' },
+  { en:'As I see it, yes.',   ja:'私が見る限りはい',       type:'positive' },
+  { en:'Most likely.',        ja:'おそらくそうです',       type:'positive' },
+  { en:'Outlook good.',       ja:'見通し良好',             type:'positive' },
+  { en:'Reply hazy, try again.',  ja:'ぼんやりしています、もう一度', type:'neutral' },
+  { en:'Ask again later.',        ja:'後でもう一度聞いて',         type:'neutral' },
+  { en:'Better not tell you now.',ja:'今は教えられません',          type:'neutral' },
+  { en:'Cannot predict now.',     ja:'今は予測できません',          type:'neutral' },
+  { en:'Concentrate and ask again.',ja:'集中してもう一度',           type:'neutral' },
+  { en:"Don't count on it.",    ja:'あまり期待しないで',    type:'negative' },
+  { en:'My reply is no.',       ja:'私の答えはノーです',     type:'negative' },
+  { en:'My sources say no.',    ja:'情報筋によると無理です', type:'negative' },
+  { en:'Outlook not so good.', ja:'見通しは良くない',       type:'negative' },
+  { en:'Very doubtful.',        ja:'かなり疑わしい',         type:'negative' },
+  { en:'Without a chance.',     ja:'チャンスはない',         type:'negative' },
+  { en:'Signs point to no.',    ja:'兆候はノーを示している',  type:'negative' },
+];
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function shake() {
+  const question = document.getElementById('questionInput').value.trim();
+  const ball = document.getElementById('ball');
+  const btn = document.getElementById('shakeBtn');
+
+  ball.classList.remove('shaking');
+  void ball.offsetWidth;
+  ball.classList.add('shaking');
+  btn.disabled = true;
+
+  const answerEl = document.getElementById('answerText');
+  answerEl.textContent = '';
+
+  setTimeout(() => {
+    const ans = ANSWERS[Math.floor(Math.random() * ANSWERS.length)];
+    answerEl.className = 'triangle-text answer-appear ' + ans.type;
+    answerEl.textContent = ans.en;
+
+    const display = document.getElementById('answerDisplay');
+    display.classList.remove('hidden');
+    const enEl = document.getElementById('answerEn');
+    const jaEl = document.getElementById('answerJa');
+    enEl.className = 'text-lg font-bold answer-appear ' + ans.type;
+    enEl.textContent = ans.en;
+    jaEl.className = 'text-sm text-gray-300 mt-1 answer-appear';
+    jaEl.textContent = ans.ja;
+
+    if (question) {
+      saveHistory(question, ans);
+      renderHistory();
+    }
+
+    ball.addEventListener('animationend', () => {
+      ball.classList.remove('shaking');
+      btn.disabled = false;
+    }, { once: true });
+  }, 400);
+}
+
+function saveHistory(question, answer) {
+  let history = JSON.parse(localStorage.getItem('magic8_history') || '[]');
+  history.unshift({ q: question, en: answer.en, ja: answer.ja, type: answer.type, ts: Date.now() });
+  history = history.slice(0, 10);
+  localStorage.setItem('magic8_history', JSON.stringify(history));
+}
+
+function renderHistory() {
+  const history = JSON.parse(localStorage.getItem('magic8_history') || '[]');
+  const section = document.getElementById('historySection');
+  const list = document.getElementById('historyList');
+  if (history.length === 0) { section.classList.add('hidden'); return; }
+  section.classList.remove('hidden');
+  list.innerHTML = '';
+  history.forEach(h => {
+    const div = document.createElement('div');
+    div.className = 'bg-gray-900 rounded-lg p-2 text-xs';
+    const qEl = document.createElement('div');
+    qEl.className = 'text-gray-400 truncate';
+    qEl.textContent = 'Q: ' + h.q;
+    const aEl = document.createElement('div');
+    aEl.className = 'font-bold mt-0.5';
+    aEl.style.color = h.type === 'positive' ? '#66aaff' : h.type === 'neutral' ? '#ffcc44' : '#ff4444';
+    aEl.textContent = h.ja + ' — ' + h.en;
+    div.appendChild(qEl);
+    div.appendChild(aEl);
+    list.appendChild(div);
+  });
+}
+
+document.getElementById('shakeBtn').addEventListener('click', shake);
+document.getElementById('ball').addEventListener('click', shake);
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && document.activeElement !== document.getElementById('questionInput')) {
+    e.preventDefault();
+    shake();
+  }
+});
+
+renderHistory();
+</script>
+</body>
+</html>
